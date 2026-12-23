@@ -1,0 +1,145 @@
+import Byte
+import Cardinal
+import IETF_RFC_5321
+import Stream
+
+extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
+    mutating func deliver(
+        _ letter: SMTP.Letter,
+        offer: IETF.RFC.`5321`.Extension.Offer?
+    ) async throws(SMTP.Error) -> SMTP.Receipt {
+        guard !letter.recipients.isEmpty else { throw .undeliverable([]) }
+        let sender = try Self.line(.mail(from: letter.sender, Self.parameters(of: letter.content, offer: offer)))
+        var lines: [[Byte]] = []
+        lines.reserveCapacity(letter.recipients.count)
+        for path in letter.recipients { lines.append(try Self.line(.rcpt(to: path))) }
+
+        let opened = try await ask(sender, within: .mail)
+        guard opened.code.class == .positiveCompletion else { throw judge(opened, at: .sender) }
+        var recipients: [SMTP.Recipient] = []
+        recipients.reserveCapacity(lines.count)
+        for (path, line) in zip(letter.recipients, lines) {
+            let reply = try await ask(line, within: .recipient)
+            guard isOpen else { throw .refused(.recipient, reply) }
+            guard reply.code.class != .positiveIntermediate else { throw judge(reply, at: .recipient) }
+            recipients.append(SMTP.Recipient(path, reply))
+        }
+        guard recipients.contains(where: \.isAccepted) else {
+            await reset()
+            throw .undeliverable(recipients)
+        }
+        let start = try await ask(Self.line(.data), within: .dataInitiation)
+        guard start.code == .startInput else {
+            let error = judge(start, at: .content)
+            await reset()
+            throw error
+        }
+        return SMTP.Receipt(recipients: recipients, reply: try await transfer(letter.content))
+    }
+
+    private static func parameters(
+        of content: SMTP.Content,
+        offer: IETF.RFC.`5321`.Extension.Offer?
+    ) throws(SMTP.Error) -> [IETF.RFC.`5321`.Parameter] {
+        var parameters: [IETF.RFC.`5321`.Parameter] = []
+        if let size = content.size, let limit = offer?.named("SIZE") {
+            if let maximum = limit.parameters.first.flatMap({ UInt($0) }).map(Cardinal.init), maximum > .zero, size > maximum {
+                throw .oversized(limit: maximum)
+            }
+            parameters.append(try parameter("SIZE=\(UInt(size))"))
+        }
+        if offer?.named("8BITMIME") != nil { parameters.append(try parameter("BODY=8BITMIME")) }
+        return parameters
+    }
+
+    private static func parameter(_ text: String) throws(SMTP.Error) -> IETF.RFC.`5321`.Parameter {
+        do throws(IETF.RFC.`5321`.Parameter.Error) {
+            return try IETF.RFC.`5321`.Parameter(ascii: [Byte](utf8: text))
+        } catch {
+            throw .command(.invalidParameter(error))
+        }
+    }
+
+    private mutating func reset() async {
+        guard isOpen else { return }
+        do throws(SMTP.Error) {
+            let reply = try await ask(Self.line(.rset))
+            if reply.code.class != .positiveCompletion { isOpen = false }
+        } catch {
+            isOpen = false
+        }
+    }
+}
+
+extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
+    private mutating func transfer(_ content: SMTP.Content) async throws(SMTP.Error) -> IETF.RFC.`5321`.Reply {
+        var text = IETF.RFC.`5321`.Content.Writer()
+        switch content.source {
+        case .whole(let bytes):
+            for start in stride(from: 0, to: bytes.count, by: SMTP.Content.piece) {
+                try await pass(bytes[start..<min(start + SMTP.Content.piece, bytes.count)], through: &text)
+            }
+
+        case .pieces(_, let next):
+            while let piece = try await take(next) { try await pass(piece[...], through: &text) }
+        }
+        var mark: [Byte] = []
+        do throws(IETF.RFC.`5321`.Content.Error) { try text.finish(into: &mark) } catch {
+            isOpen = false
+            throw .content(error)
+        }
+        let reply: IETF.RFC.`5321`.Reply
+        do throws(SMTP.Error) {
+            try await transmit(mark, within: .dataBlock)
+            reply = try await self.reply(within: .dataTermination)
+        } catch {
+            guard case .lost(let loss) = error else { throw .unconfirmed(.broken("\(error)")) }
+            throw .unconfirmed(loss)
+        }
+        switch reply.code.class {
+        case .positiveCompletion: return reply
+
+        case .positiveIntermediate:
+            isOpen = false
+            throw .unconfirmed(.broken("\(reply.code)"))
+
+        case .transientNegative, .permanentNegative: throw .refused(.letter, reply)
+        }
+    }
+
+    private mutating func take(
+        _ next: @Sendable () async throws(SMTP.Content.Unreadable) -> [Byte]?
+    ) async throws(SMTP.Error) -> [Byte]? {
+        do throws(SMTP.Content.Unreadable) {
+            return try await next()
+        } catch {
+            isOpen = false
+            throw .unreadable
+        }
+    }
+
+    private mutating func pass(
+        _ piece: ArraySlice<Byte>,
+        through text: inout IETF.RFC.`5321`.Content.Writer
+    ) async throws(SMTP.Error) {
+        var output: [Byte] = []
+        output.reserveCapacity(piece.count)
+        do throws(IETF.RFC.`5321`.Content.Error) { try text.write(piece, into: &output) } catch {
+            isOpen = false
+            throw .content(error)
+        }
+        do throws(SMTP.Error) { try await transmit(output, within: .dataBlock) } catch {
+            guard case .lost(.broken) = error else { throw error }
+            throw await parting() ?? error
+        }
+    }
+
+    private mutating func parting() async -> SMTP.Error? {
+        do throws(SMTP.Error) {
+            let reply = try await self.reply()
+            return reply.code.class == .positiveCompletion ? nil : judge(reply, at: .letter)
+        } catch {
+            return nil
+        }
+    }
+}

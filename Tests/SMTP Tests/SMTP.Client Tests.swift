@@ -1,0 +1,182 @@
+import SMTP
+import SMTP_Test_Support
+import Testing
+
+@Suite struct `SMTP.Client Tests` {
+    @Test
+    func `a greeting that refuses ends the opening`() async throws {
+        let server = SMTP.Server(faults: [.greeting: .reply("554 not today")])
+        let (result, visit) = await server.visited { _ throws(SMTP.Error) in }
+        #expect(result.error == .refused(.greeting, try Letters.reply(554, "not today")))
+        #expect(visit.commands.isEmpty)
+    }
+
+    @Test
+    func `a server that refuses EHLO is greeted with HELO`() async throws {
+        let server = SMTP.Server(faults: [.hello: .reply("502 what")])
+        let ends = Stream.Memory.pair()
+        var end: Stream.Memory.Duplex? = ends.second
+        async let visit = server.serve(&end)
+        let client = try await SMTP.Client.open(over: ends.first, as: .init("home.test"), security: .none)
+        _ = try await client.send(Letters.letter())
+        await client.quit()
+        #expect(
+            await visit.commands == [
+                "EHLO home.test", "HELO home.test", "MAIL FROM:<me@home.test>", "RCPT TO:<ann@mail.test>", "DATA", "QUIT",
+            ]
+        )
+    }
+
+    @Test
+    func `a letter to three recipients of whom one is refused reaches the other two`() async throws {
+        let server = SMTP.Server(refusals: ["bob@mail.test": "550 5.1.1 no such user"])
+        let letter = try Letters.letter(to: ["ann@mail.test", "bob@mail.test", "cas@mail.test"])
+        let (result, visit) = await server.visited { client throws(SMTP.Error) in try await client.send(letter) }
+        let receipt = try result.get()
+        #expect(receipt.recipients.map(\.isAccepted) == [true, false, true])
+        #expect(receipt.recipients.map(\.path) == letter.recipients)
+        #expect(receipt.recipients[1].reply == (try Letters.reply(550, "5.1.1 no such user")))
+        #expect(receipt.reply == (try Letters.reply(250, "2.0.0 taken")))
+        #expect(visit.letters.map(\.recipients) == [[letter.recipients[0], letter.recipients[2]]])
+        #expect(visit.commands[1] == "MAIL FROM:<me@home.test> SIZE=29 BODY=8BITMIME")
+    }
+
+    @Test
+    func `when every recipient is refused no letter is sent and the connection serves the next`() async throws {
+        let server = SMTP.Server(refusals: ["bob@mail.test": "550 no", "cas@mail.test": "450 later"])
+        let none = try Letters.letter(to: ["bob@mail.test", "cas@mail.test"])
+        let next = try Letters.letter()
+        let (result, visit) = await server.visited { client async throws(SMTP.Error) -> SMTP.Error? in
+            var refusal: SMTP.Error?
+            do throws(SMTP.Error) { _ = try await client.send(none) } catch { refusal = error }
+            _ = try await client.send(next)
+            return refusal
+        }
+        let refusal = try #require(try result.get())
+        #expect(refusal.retry == .sensible)
+        #expect(
+            refusal
+                == .undeliverable([
+                    SMTP.Recipient(none.recipients[0], try Letters.reply(550, "no")),
+                    SMTP.Recipient(none.recipients[1], try Letters.reply(450, "later")),
+                ])
+        )
+        #expect(visit.commands.filter { $0 == "RSET" }.count == 1)
+        #expect(visit.letters.count == 1)
+    }
+
+    @Test(arguments: [SMTP.Step.sender, .content, .letter], [(UInt16(451), SMTP.Retry.sensible), (550, .pointless)])
+    func `a step refused for now or for good names itself and leaves the connection usable`(
+        step: SMTP.Step,
+        refusal: (code: UInt16, retry: SMTP.Retry)
+    ) async throws {
+        let server = SMTP.Server(faults: [step: .reply("\(refusal.code) refused")])
+        let letter = try Letters.letter()
+        let (result, visit) = await server.visited { client async throws(SMTP.Error) -> [SMTP.Error?] in
+            var errors: [SMTP.Error?] = []
+            for _ in 0..<2 {
+                do throws(SMTP.Error) {
+                    _ = try await client.send(letter)
+                    errors.append(nil)
+                } catch { errors.append(error) }
+            }
+            return errors
+        }
+        let expected = SMTP.Error.refused(step, try Letters.reply(refusal.code, "refused"))
+        #expect(try result.get() == [expected, expected])
+        #expect(expected.retry == refusal.retry)
+        #expect(visit.letters.isEmpty)
+    }
+
+    @Test
+    func `two letters in a row go over one connection`() async throws {
+        let first = try Letters.letter("Subject: one\r\n\r\n1\r\n")
+        let second = try Letters.letter("Subject: two\r\n\r\n2\r\n", to: ["bob@mail.test"])
+        let (result, visit) = await SMTP.Server().visited { client async throws(SMTP.Error) in
+            _ = try await client.send(first)
+            _ = try await client.send(second)
+        }
+        try result.get()
+        #expect(visit.letters.map(\.content) == ["Subject: one\r\n\r\n1\r\n", "Subject: two\r\n\r\n2\r\n"].map { [Byte](utf8: $0) })
+        #expect(visit.commands.filter { $0.hasPrefix("EHLO") }.count == 1)
+        #expect(visit.commands.last == "QUIT")
+    }
+
+    @Test
+    func `lines that begin with a dot arrive as they were`() async throws {
+        let text = ".\r\n..\r\n.one\r\ntwo.\r\n.\r\n"
+        let letter = try Letters.letter(text)
+        let (result, visit) = await SMTP.Server().visited { client throws(SMTP.Error) in try await client.send(letter) }
+        _ = try result.get()
+        #expect(visit.letters.map(\.content) == [[Byte](utf8: text)])
+    }
+
+    @Test
+    func `a connection that ends after the last dot leaves the letter unconfirmed`() async throws {
+        let letter = try Letters.letter()
+        let (result, _) = await SMTP.Server(faults: [.letter: .end]).visited { client throws(SMTP.Error) in try await client.send(letter) }
+        let error = try #require(result.error)
+        guard case .unconfirmed = error else {
+            Issue.record("\(error)")
+            return
+        }
+        #expect(error.retry == .uncertain)
+    }
+
+    @Test
+    func `a connection that ends before the letter can be tried again`() async throws {
+        let letter = try Letters.letter()
+        let (result, _) = await SMTP.Server(faults: [.sender: .end]).visited { client throws(SMTP.Error) in try await client.send(letter) }
+        let error = try #require(result.error)
+        guard case .lost = error else {
+            Issue.record("\(error)")
+            return
+        }
+        #expect(error.retry == .sensible)
+    }
+
+    @Test
+    func `a server that says 421 ends the connection`() async throws {
+        let letter = try Letters.letter()
+        let (result, _) = await SMTP.Server(faults: [.sender: .reply("421 closing")]).visited { client async throws(SMTP.Error) -> [SMTP.Error] in
+            var errors: [SMTP.Error] = []
+            for _ in 0..<2 { do throws(SMTP.Error) { _ = try await client.send(letter) } catch { errors.append(error) } }
+            return errors
+        }
+        #expect(try result.get() == [.refused(.sender, try Letters.reply(421, "closing")), .lost(.closed)])
+    }
+
+    @Test
+    func `a letter past the size the server states is not sent`() async throws {
+        let letter = try Letters.letter()
+        let (result, visit) = await SMTP.Server(extensions: ["SIZE 10"]).visited { client throws(SMTP.Error) in try await client.send(letter) }
+        #expect(result.error == .oversized(limit: 10))
+        #expect(visit.commands.count == 2)
+    }
+
+    @Test
+    func `a second call while a letter is under way is busy`() async throws {
+        let gate = AsyncStream<Void>.makeStream()
+        let begun = AsyncStream<Void>.makeStream()
+        let slow = SMTP.Content { () async throws(SMTP.Content.Unreadable) -> [Byte]? in
+            begun.continuation.finish()
+            for await _ in gate.stream {}
+            return nil
+        }
+        let letter = SMTP.Letter(from: .null, to: [try Letters.mailbox("ann@mail.test")], slow)
+        let (result, _) = await SMTP.Server().visited { client async throws(SMTP.Error) -> SMTP.Error? in
+            async let sent = Self.result(of: letter, by: client)
+            for await _ in begun.stream {}
+            var second: SMTP.Error?
+            do throws(SMTP.Error) { _ = try await client.send(letter) } catch { second = error }
+            gate.continuation.finish()
+            _ = try await sent.get()
+            return second
+        }
+        #expect(try result.get() == .busy)
+    }
+
+    static func result(of letter: SMTP.Letter, by client: SMTP.Client) async -> Result<SMTP.Receipt, SMTP.Error> {
+        do throws(SMTP.Error) { return .success(try await client.send(letter)) } catch { return .failure(error) }
+    }
+}
