@@ -14,7 +14,7 @@ extension SMTP.Client {
         exposure: SMTP.Exposure = .encrypted,
         by mechanisms: [SMTP.Mechanism] = SMTP.Mechanism.allCases,
         random: some Random.Generator = Random.System(),
-        clock: some Clock.Nonsending<Duration> = ContinuousClock(),
+        clock: some Clock.`Protocol`<Duration> = ContinuousClock(),
         limit: @escaping @Sendable (IETF.RFC.`5321`.Timeout) -> Duration = { $0.duration }
     ) async throws(SMTP.Error) -> Self
     where Reader.End == Void, Writer.End == Void, Reader.Failure == Writer.Failure {

@@ -225,7 +225,7 @@ extension SMTP.Server {
         security: SMTP.Security = .none,
         exposure: SMTP.Exposure = .encrypted,
         by mechanisms: [SMTP.Mechanism] = SMTP.Mechanism.allCases,
-        clock: some Clock.Nonsending<Duration> = ContinuousClock(),
+        clock: some Clock.`Protocol`<Duration> = ContinuousClock(),
         _ work: (SMTP.Client) async throws(SMTP.Error) -> Value
     ) async -> (result: Result<Value, SMTP.Error>, visit: Visit) {
         let ends = Stream.Memory.pair()

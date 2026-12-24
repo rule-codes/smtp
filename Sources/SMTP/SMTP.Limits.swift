@@ -5,7 +5,7 @@ import Stream
 import TLS
 
 extension SMTP {
-    struct Limits<Time: Clock.Nonsending<Duration>>: Sendable {
+    struct Limits<Time: Clock.`Protocol`<Duration>>: Sendable {
         let clock: Time
 
         let duration: @Sendable (IETF.RFC.`5321`.Timeout) -> Duration

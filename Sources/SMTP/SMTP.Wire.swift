@@ -7,7 +7,7 @@ extension SMTP {
     struct Wire<
         Reader: Stream.Reader & Sendable & ~Copyable,
         Writer: Stream.Writer & Sendable & ~Copyable,
-        Time: Clock.Nonsending<Duration>
+        Time: Clock.`Protocol`<Duration>
     >: ~Copyable, Sendable where Reader.End == Void, Writer.End == Void {
         var replies: Stream.Messages<Reader, SMTP.Replies>
 

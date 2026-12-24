@@ -9,7 +9,7 @@ extension SMTP {
     actor Session<
         Reader: Stream.Reader & Sendable & ~Copyable,
         Writer: Stream.Writer & Sendable & ~Copyable,
-        Time: Clock.Nonsending<Duration>
+        Time: Clock.`Protocol`<Duration>
     > where Reader.End == Void, Writer.End == Void {
         var wire: SMTP.Wire<Reader, Writer, Time>?
 
