@@ -11,7 +11,14 @@ enum Letters {
         _ text: String = "Subject: hello\r\n\r\nGood day.\r\n",
         to recipients: [String] = ["ann@mail.test"]
     ) throws -> SMTP.Letter {
-        SMTP.Letter(from: .mailbox(try .init("me@home.test")), to: try recipients.map(mailbox), SMTP.Content([Byte](utf8: text)))
+        SMTP.Letter(try envelope(from: .mailbox(try .init("me@home.test")), to: recipients), SMTP.Content([Byte](utf8: text)))
+    }
+
+    static func envelope(
+        from sender: IETF.RFC.`5321`.Path.Reverse = .null,
+        to recipients: [String] = ["ann@mail.test"]
+    ) throws -> IETF.RFC.`5321`.Envelope {
+        try IETF.RFC.`5321`.Envelope(from: sender, to: try recipients.map { .init(try mailbox($0)) })
     }
 
     static func password(_ secret: String = "s3cret-word") throws -> SMTP.Credential {

@@ -8,17 +8,21 @@ extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
         _ letter: SMTP.Letter,
         offer: IETF.RFC.`5321`.Extension.Offer?
     ) async throws(SMTP.Error) -> SMTP.Receipt {
-        guard !letter.recipients.isEmpty else { throw .undeliverable([]) }
-        let sender = try Self.line(.mail(from: letter.sender, Self.parameters(of: letter.content, offer: offer)))
+        let envelope = letter.envelope
+        var declared = try Self.parameters(of: letter.content, offer: offer)
+        declared += envelope.parameters.filter { given in !declared.contains { $0.keyword == given.keyword } }
+        let sender = try Self.line(.mail(from: envelope.reversePath, declared))
         var lines: [[Byte]] = []
-        lines.reserveCapacity(letter.recipients.count)
-        for path in letter.recipients { lines.append(try Self.line(.rcpt(to: path))) }
+        lines.reserveCapacity(envelope.recipients.count)
+        for recipient in envelope.recipients {
+            lines.append(try Self.line(.rcpt(to: recipient.path, recipient.parameters)))
+        }
 
         let opened = try await ask(sender, within: .mail)
         guard opened.code.class == .positiveCompletion else { throw judge(opened, at: .sender) }
         var recipients: [SMTP.Recipient] = []
         recipients.reserveCapacity(lines.count)
-        for (path, line) in zip(letter.recipients, lines) {
+        for (path, line) in zip(envelope.forwardPaths, lines) {
             let reply = try await ask(line, within: .recipient)
             guard isOpen else { throw .refused(.recipient, reply) }
             guard reply.code.class != .positiveIntermediate else { throw judge(reply, at: .recipient) }
@@ -34,7 +38,9 @@ extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
             await reset()
             throw error
         }
-        return SMTP.Receipt(recipients: recipients, reply: try await transfer(letter.content))
+        let isEightBitOffered = offer?["8BITMIME"] != nil
+        let reply = try await transfer(letter.content, allowsEightBit: isEightBitOffered)
+        return SMTP.Receipt(recipients: recipients, reply: reply)
     }
 
     private static func parameters(
@@ -72,8 +78,11 @@ extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
 }
 
 extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
-    private mutating func transfer(_ content: SMTP.Content) async throws(SMTP.Error) -> IETF.RFC.`5321`.Reply {
-        var text = IETF.RFC.`5321`.Content.Writer()
+    private mutating func transfer(
+        _ content: SMTP.Content,
+        allowsEightBit: Bool
+    ) async throws(SMTP.Error) -> IETF.RFC.`5321`.Reply {
+        var text = IETF.RFC.`5321`.Content.Writer(allowsEightBit: allowsEightBit)
         switch content.source {
         case .whole(let bytes):
             for start in stride(from: 0, to: bytes.count, by: SMTP.Content.piece) {

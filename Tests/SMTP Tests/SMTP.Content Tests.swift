@@ -5,7 +5,7 @@ import Testing
 
 @Suite struct `SMTP.Content Tests` {
     static func letter(_ content: SMTP.Content) throws -> SMTP.Letter {
-        SMTP.Letter(from: .null, to: [try Letters.mailbox("ann@mail.test")], content)
+        SMTP.Letter(try Letters.envelope(), content)
     }
 
     @Test
@@ -64,5 +64,21 @@ import Testing
             #expect(!text.contains("source"))
         }
         #expect("\(letter.content)" == "<redacted>")
+    }
+}
+
+extension `SMTP.Content Tests` {
+    @Test
+    func `eight bit content goes only to a server that offered to take it`() async throws {
+        let letter = try Letters.letter("Subject: hello\r\n\r\né\r\n")
+        let (offered, taken) = await SMTP.Server().visited { client throws(SMTP.Error) in try await client.send(letter) }
+        _ = try offered.get()
+        #expect(taken.letters.count == 1)
+
+        let (result, visit) = await SMTP.Server(extensions: []).visited { client throws(SMTP.Error) in
+            try await client.send(letter)
+        }
+        #expect(result.error == .content(.eightBitByte))
+        #expect(visit.letters.isEmpty)
     }
 }

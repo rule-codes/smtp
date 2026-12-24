@@ -66,51 +66,61 @@ extension SMTP.Server {
         do throws(IETF.RFC.`5321`.Command.Error) { command = try IETF.RFC.`5321`.Command(ascii: line) } catch {
             return await talk.say("500 5.5.2 not understood")
         }
+        guard talk.session.allows(command) else { return await talk.say("503 5.5.1 bad sequence of commands") }
         switch command {
         case .ehlo:
             let lines = ["mail.test"] + extensions
             let text = lines.dropLast().map { "250-\($0)\r\n" }.joined() + "250 \(lines.last ?? "")"
-            _ = await talk.say(text, unless: faults[.hello])
+            guard await talk.say(text, unless: faults[.hello]) else { return }
+            await talk.accept(command)
 
-        case .mail(let sender, _):
+        case .mail:
             guard await talk.say("250 2.1.0 ok", unless: faults[.sender]) else { return }
-            talk.sender = sender
+            await talk.accept(command)
 
         case .rcpt(let path, _):
             let mailbox = String("\(path)".dropFirst().dropLast())
             let refusal = refusals[mailbox].map(Fault.reply) ?? faults[.recipient]
             guard await talk.say("250 2.1.5 ok", unless: refusal) else { return }
-            talk.recipients.append(path)
+            await talk.accept(command)
 
         case .data: await take(&talk)
 
         case .rset:
-            talk.sender = nil
-            talk.recipients = []
+            await talk.accept(command)
             await talk.say("250 2.0.0 forgotten")
 
         case .quit:
+            await talk.accept(command)
             await talk.say("221 2.0.0 bye")
             talk.isOver = true
 
-        case .helo, .noop: await talk.say("250 mail.test")
+        case .helo:
+            await talk.accept(command)
+            await talk.say("250 mail.test")
+
+        case .noop: await talk.say("250 mail.test")
         case .vrfy, .expn, .help: await talk.say("502 5.5.1 not here")
         }
     }
 
     private func take<Reader: ~Copyable, Writer: ~Copyable>(_ talk: inout Talk<Reader, Writer>) async {
-        guard let sender = talk.sender, !talk.recipients.isEmpty else { return await talk.say("503 5.5.1 no recipients") }
         guard await talk.say("354 go on", unless: faults[.content]) else { return }
         if case .abort = faults[.letter] {
             _ = await talk.next()
             _ = await talk.say("", unless: faults[.letter])
             return
         }
+        await talk.accept(.data)
         talk.messages.decoder.isContent = true
         guard let content = await talk.next() else { return }
-        let received = Received(sender: sender, recipients: talk.recipients, content: content)
-        talk.sender = nil
-        talk.recipients = []
+        let envelope: IETF.RFC.`5321`.Envelope
+        do throws(IETF.RFC.`5321`.Session.Error) {
+            envelope = try talk.session.endData()
+        } catch {
+            return await talk.say("503 5.5.1 bad sequence of commands")
+        }
+        let received = Received(envelope: envelope, content: content)
         guard await talk.say("250 2.0.0 taken", unless: faults[.letter]) else { return }
         talk.visit.letters.append(received)
     }
