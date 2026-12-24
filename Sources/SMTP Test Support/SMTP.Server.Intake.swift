@@ -10,13 +10,6 @@ extension SMTP.Server {
     }
 }
 
-extension SMTP.Server.Intake {
-    enum Failure: Swift.Error {
-        case command(IETF.RFC.`5321`.Command.Error)
-        case content(IETF.RFC.`5321`.Content.Error)
-    }
-}
-
 extension SMTP.Server.Intake: Stream.Decoder {
     mutating func decode(_ input: Span<Byte>) throws(Failure) -> sending Stream.Decoded<[Byte]> {
         let bytes = input.indices.map { input[$0] }

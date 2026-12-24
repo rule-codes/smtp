@@ -10,7 +10,8 @@ extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
     ) async throws(SMTP.Error) -> SMTP.Receipt {
         let envelope = letter.envelope
         var declared = try Self.parameters(of: letter.content, offer: offer)
-        declared += envelope.parameters.filter { given in !declared.contains { $0.keyword == given.keyword } }
+        let keywords = Set(declared.map(\.keyword))
+        declared += envelope.parameters.filter { !keywords.contains($0.keyword) }
         let sender = try Self.line(.mail(from: envelope.reversePath, declared))
         var lines: [[Byte]] = []
         lines.reserveCapacity(envelope.recipients.count)

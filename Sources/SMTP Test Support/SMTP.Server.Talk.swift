@@ -51,7 +51,7 @@ extension SMTP.Server.Talk where Reader: ~Copyable, Writer: ~Copyable {
         do throws(IETF.RFC.`5321`.Session.Error) {
             try session.accept(command)
         } catch {
-            await say("\(error.code.rawValue) 5.5.1 bad sequence of commands")
+            await say("503 5.5.1 bad sequence of commands")
             isOver = true
         }
     }
