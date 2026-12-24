@@ -42,6 +42,16 @@ import Testing
     }
 
     @Test
+    func `552 to every recipient is a refusal for now`() async throws {
+        let server = SMTP.Server(refusals: ["bob@mail.test": "552 too many recipients"])
+        let letter = try Letters.letter(to: ["bob@mail.test"])
+        let (result, _) = await server.visited { client throws(SMTP.Error) in try await client.send(letter) }
+        #expect(result.error?.retry == .sensible)
+        #expect(SMTP.Error.refused(.recipient, try Letters.reply(552, "too many")).retry == .sensible)
+        #expect(SMTP.Error.refused(.letter, try Letters.reply(552, "too big")).retry == .pointless)
+    }
+
+    @Test
     func `when every recipient is refused no letter is sent and the connection serves the next`() async throws {
         let server = SMTP.Server(refusals: ["bob@mail.test": "550 no", "cas@mail.test": "450 later"])
         let none = try Letters.letter(to: ["bob@mail.test", "cas@mail.test"])
