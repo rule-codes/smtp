@@ -1,17 +1,20 @@
 #if os(Linux)
+    import Byte
     import IO
     import Process
     import SMTP
     import Socket
     import Socket_Event
     import Stream
+    import Stream_Test_Support
+    import Thread_Event_Stream
 
     struct Terminator: ~Copyable {
         let port: IETF.RFC.`768`.Port
 
         let trust: TLS.Trust
 
-        let process: Process.Reader
+        let server: Task<Void, any Swift.Error>
 
         var end: Socket.Connection?
 
@@ -42,21 +45,39 @@
             await spare.close()
             let listener = try await Self.listen(io: io)
             let inner = try Self.port(of: listener)
-            let process = try Process.Spawn.reading(
-                .init(executable: "bash", arguments: ["-c", Self.script, "bash", "\(port.rawValue)", "\(inner.rawValue)"], stdout: .pipe)
+            let (answers, answer) = AsyncStream.makeStream(of: [UInt8].self)
+            let configuration = Process.Spawn.Configuration(
+                executable: "bash",
+                arguments: ["-c", Self.script, "bash", "\(port.rawValue)", "\(inner.rawValue)"],
+                stdout: .pipe
             )
-            var output: [UInt8] = []
-            while !String(decoding: output, as: UTF8.self).contains("READY\n") {
-                let piece = try process.read(upTo: 4096)
-                guard !piece.isEmpty else { throw Unavailable(output: String(decoding: output, as: UTF8.self)) }
-                output += piece
+            let server = Task<Void, any Swift.Error> {
+                defer { answer.finish() }
+                _ = try await Process.Spawn.running(configuration) { child throws in
+                    var reader = child.output.take()!
+                    var said: [UInt8] = []
+                    var ended = false
+                    while !ended, !String(decoding: said, as: UTF8.self).contains("READY\n") {
+                        let next = try await Stream.Laws.read(once: &reader, maximum: 4096)
+                        said += next.bytes.map { UInt8(bitPattern: $0) }
+                        ended = next.ended
+                    }
+                    answer.yield(said)
+                    try await child.exited()
+                    await reader.close()
+                }
+            }
+            var iterator = answers.makeAsyncIterator()
+            let output = await iterator.next() ?? []
+            guard String(decoding: output, as: UTF8.self).contains("READY\n") else {
+                throw Unavailable(output: String(decoding: output, as: UTF8.self))
             }
             let trust = try TLS.Trust(pem: output)
             let accepted = try await listener.accept()
             let connection = accepted.connection
             self.port = port
             self.trust = trust
-            self.process = process
+            self.server = server
             self.end = consume connection
         }
 

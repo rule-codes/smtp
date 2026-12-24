@@ -32,7 +32,8 @@ let package = Package(
         .package(url: "https://github.com/rule-codes/interface", branch: "main"),
         .package(url: "https://github.com/rule-codes/io", branch: "main"),
         .package(url: "https://github.com/rule-codes/kernel", branch: "main"),
-        .package(url: "https://github.com/rule-codes/process", branch: "main"),
+        .package(url: "https://github.com/rule-codes/thread", branch: "main", traits: ["Event"]),
+        .package(url: "https://github.com/rule-codes/process", branch: "main", traits: ["IO"]),
         .package(url: "https://github.com/rule-codes/random", branch: "main"),
         .package(url: "https://github.com/rule-codes/socket", branch: "main", traits: ["Event"]),
         .package(url: "https://github.com/rule-codes/stream", branch: "main"),
@@ -71,6 +72,9 @@ let package = Package(
         .testTarget(
             name: "SMTP Tests",
             dependencies: [
+                .product(name: "Stream Test Support", package: "stream"),
+                .product(name: "Byte", package: "byte"),
+                .product(name: "Thread Event Stream", package: "thread", condition: .when(platforms: [.linux])),
                 .target(name: "SMTP"),
                 .target(name: "SMTP Test Support"),
                 .product(name: "Clock Concurrency", package: "clock"),
