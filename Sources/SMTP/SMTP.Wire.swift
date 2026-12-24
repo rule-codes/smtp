@@ -129,7 +129,7 @@ extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
         _ offer: IETF.RFC.`5321`.Extension.Offer?,
         isDemanded: Bool
     ) async throws(SMTP.Error) -> Bool {
-        guard offer?.named("STARTTLS") != nil else {
+        guard offer?["STARTTLS"] != nil else {
             guard !isDemanded else { throw .unencryptable }
             return false
         }

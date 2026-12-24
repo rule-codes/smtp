@@ -35,10 +35,12 @@ extension SMTP.Error {
 
         case .lost, .busy, .random: .sensible
 
+        case .refused(.recipient, let reply): reply.code.recipientClass == .transientNegative ? .sensible : .pointless
+
         case .refused(_, let reply): reply.code.class == .transientNegative ? .sensible : .pointless
 
         case .undeliverable(let recipients):
-            recipients.contains { $0.reply.code.class == .transientNegative } ? .sensible : .pointless
+            recipients.contains { $0.reply.code.recipientClass == .transientNegative } ? .sensible : .pointless
 
         case .tls(.cut), .tls(.random): .sensible
 

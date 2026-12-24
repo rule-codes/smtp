@@ -42,13 +42,13 @@ extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
         offer: IETF.RFC.`5321`.Extension.Offer?
     ) throws(SMTP.Error) -> [IETF.RFC.`5321`.Parameter] {
         var parameters: [IETF.RFC.`5321`.Parameter] = []
-        if let size = content.size, let limit = offer?.named("SIZE") {
+        if let size = content.size, let limit = offer?["SIZE"] {
             if let maximum = limit.parameters.first.flatMap({ UInt($0) }).map(Cardinal.init), maximum > .zero, size > maximum {
                 throw .oversized(limit: maximum)
             }
             parameters.append(try parameter("SIZE=\(UInt(size))"))
         }
-        if offer?.named("8BITMIME") != nil { parameters.append(try parameter("BODY=8BITMIME")) }
+        if offer?["8BITMIME"] != nil { parameters.append(try parameter("BODY=8BITMIME")) }
         return parameters
     }
 
