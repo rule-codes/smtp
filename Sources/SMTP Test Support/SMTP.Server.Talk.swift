@@ -11,9 +11,7 @@ extension SMTP.Server {
 
         var visit = Visit()
 
-        var sender: IETF.RFC.`5321`.Path.Reverse?
-
-        var recipients: [IETF.RFC.`5321`.Path.Forward] = []
+        var session = IETF.RFC.`5321`.Session()
 
         var isOver = false
 
@@ -45,6 +43,15 @@ extension SMTP.Server.Talk where Reader: ~Copyable, Writer: ~Copyable {
         do throws(Writer.Failure) {
             try await writer.write([Byte](utf8: "\(line)\r\n").span)
         } catch {
+            isOver = true
+        }
+    }
+
+    mutating func accept(_ command: IETF.RFC.`5321`.Command) async {
+        do throws(IETF.RFC.`5321`.Session.Error) {
+            try session.accept(command)
+        } catch {
+            await say("503 5.5.1 bad sequence of commands")
             isOver = true
         }
     }

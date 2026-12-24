@@ -11,21 +11,29 @@ extension SMTP.Server {
 }
 
 extension SMTP.Server.Intake: Stream.Decoder {
-    mutating func decode(
-        _ input: Span<Byte>
-    ) throws(IETF.RFC.`5321`.Content.Error) -> sending Stream.Decoded<[Byte]> {
+    mutating func decode(_ input: Span<Byte>) throws(Failure) -> sending Stream.Decoded<[Byte]> {
         let bytes = input.indices.map { input[$0] }
         guard isContent else {
-            guard let feed = bytes.firstIndex(of: Byte(bitPattern: 0x0A)) else { return .more(consumed: 0) }
-            return .message([Byte](bytes[...feed]), consumed: feed + 1)
+            var lines = IETF.RFC.`5321`.Command.Stream(limit: .content)
+            lines.append(bytes)
+            do throws(IETF.RFC.`5321`.Command.Error) {
+                guard let line = try lines.next() else { return .more(consumed: 0) }
+                return .message(line, consumed: line.count)
+            } catch {
+                throw .command(error)
+            }
         }
-        guard let rest = try text.read(bytes, into: &content) else { return .more(consumed: bytes.count) }
-        let whole = content
-        self = Self()
-        return .message(whole, consumed: bytes.count - rest.count)
+        do throws(IETF.RFC.`5321`.Content.Error) {
+            guard let rest = try text.read(bytes, into: &content) else { return .more(consumed: bytes.count) }
+            let whole = content
+            self = Self()
+            return .message(whole, consumed: bytes.count - rest.count)
+        } catch {
+            throw .content(error)
+        }
     }
 
-    mutating func end(_ rest: Span<Byte>) throws(IETF.RFC.`5321`.Content.Error) -> sending [Byte]? {
+    mutating func end(_ rest: Span<Byte>) throws(Failure) -> sending [Byte]? {
         nil
     }
 }

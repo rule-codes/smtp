@@ -34,10 +34,10 @@ import Testing
         let (result, visit) = await server.visited { client throws(SMTP.Error) in try await client.send(letter) }
         let receipt = try result.get()
         #expect(receipt.recipients.map(\.isAccepted) == [true, false, true])
-        #expect(receipt.recipients.map(\.path) == letter.recipients)
+        #expect(receipt.recipients.map(\.path) == letter.envelope.forwardPaths)
         #expect(receipt.recipients[1].reply == (try Letters.reply(550, "5.1.1 no such user")))
         #expect(receipt.reply == (try Letters.reply(250, "2.0.0 taken")))
-        #expect(visit.letters.map(\.recipients) == [[letter.recipients[0], letter.recipients[2]]])
+        #expect(visit.letters.map(\.envelope.forwardPaths) == [[letter.envelope.forwardPaths[0], letter.envelope.forwardPaths[2]]])
         #expect(visit.commands[1] == "MAIL FROM:<me@home.test> SIZE=29 BODY=8BITMIME")
     }
 
@@ -67,8 +67,8 @@ import Testing
         #expect(
             refusal
                 == .undeliverable([
-                    SMTP.Recipient(none.recipients[0], try Letters.reply(550, "no")),
-                    SMTP.Recipient(none.recipients[1], try Letters.reply(450, "later")),
+                    SMTP.Recipient(none.envelope.forwardPaths[0], try Letters.reply(550, "no")),
+                    SMTP.Recipient(none.envelope.forwardPaths[1], try Letters.reply(450, "later")),
                 ])
         )
         #expect(visit.commands.filter { $0 == "RSET" }.count == 1)
@@ -173,7 +173,7 @@ import Testing
             for await _ in gate.stream {}
             return nil
         }
-        let letter = SMTP.Letter(from: .null, to: [try Letters.mailbox("ann@mail.test")], slow)
+        let letter = SMTP.Letter(try Letters.envelope(), slow)
         let (result, _) = await SMTP.Server().visited { client async throws(SMTP.Error) -> SMTP.Error? in
             async let sent = Self.result(of: letter, by: client)
             for await _ in begun.stream {}
