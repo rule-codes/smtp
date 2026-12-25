@@ -54,7 +54,7 @@
             let server = Task<Void, any Swift.Error> {
                 defer { answer.finish() }
                 _ = try await Process.Spawn.running(configuration) { child throws in
-                    var reader = child.output.take()!
+                    guard var reader = child.output.take() else { throw Unavailable(output: "no standard output") }
                     var said: [UInt8] = []
                     var ended = false
                     while !ended, !String(decoding: said, as: UTF8.self).contains("READY\n") {
