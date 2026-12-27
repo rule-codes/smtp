@@ -1,7 +1,7 @@
 public import Clock_Concurrency
 public import IETF_RFC_5321
 import IETF_RFC_9525
-public import Kernel
+internal import Kernel
 public import Random
 public import Stream
 import TLS
