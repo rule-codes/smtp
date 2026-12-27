@@ -196,7 +196,7 @@ extension SMTP.Server {
             )
             guard let answer = await ask(server.text, &talk) else { return nil }
             let exchange = IETF.RFC.`5802`.Exchange(first: first, server: server, final: try .init(answer))
-            let credential = mechanism.credential(password: try .init(password), salt: salt, iterations: 4096)
+            let credential = try mechanism.credential(password: try .init(password), salt: salt, iterations: 4096)
             guard mechanism.verify(exchange, credential: credential) else { return nil }
             let signature = mechanism.final(for: exchange, credential: credential).text
             return await ask(signature, &talk) == nil ? nil : first.user.value

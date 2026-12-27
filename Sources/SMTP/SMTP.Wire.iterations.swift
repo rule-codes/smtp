@@ -56,7 +56,7 @@ extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
         do throws(IETF.RFC.`5802`.Error) {
             let server = try IETF.RFC.`5802`.Message.Server.First(String(decoding: answered, as: UTF8.self))
             guard server.iterations <= Self.iterations else { throw .value("i") }
-            keys = mechanism.keys(password: secret, salt: server.salt, iterations: server.iterations)
+            keys = try mechanism.keys(password: secret, salt: server.salt, iterations: server.iterations)
             let final = try mechanism.final(after: first, server, keys: keys)
             exchange = IETF.RFC.`5802`.Exchange(first: first, server: server, final: final)
         } catch {
