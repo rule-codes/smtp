@@ -9,12 +9,12 @@ enum Watched {
         var total: Int { count.load(ordering: .relaxed) }
     }
 
-    struct Reader: ~Copyable, Sendable, Stream.Reader {
-        var below: Stream.Memory.Reader
+    struct Reader<Below: Stream.Reader & Sendable & ~Copyable>: ~Copyable, Sendable, Stream.Reader {
+        var below: Below
 
         let closes: Closes
 
-        mutating func read(into output: inout OutputSpan<Byte>) async throws(Stream.Memory.Failure) -> Void? {
+        mutating func read(into output: inout OutputSpan<Byte>) async throws(Below.Failure) -> Below.End? {
             try await below.read(into: &output)
         }
 
@@ -24,14 +24,14 @@ enum Watched {
         }
     }
 
-    struct Writer: ~Copyable, Sendable, Stream.Writer {
-        var below: Stream.Memory.Writer
+    struct Writer<Below: Stream.Writer & Sendable & ~Copyable>: ~Copyable, Sendable, Stream.Writer {
+        var below: Below
 
         let closes: Closes
 
-        mutating func write(_ bytes: Span<Byte>) async throws(Stream.Memory.Failure) { try await below.write(bytes) }
+        mutating func write(_ bytes: Span<Byte>) async throws(Below.Failure) { try await below.write(bytes) }
 
-        consuming func finish(_ bytes: Span<Byte>, _ end: Void) async throws(Stream.Memory.Failure) { try await below.finish(bytes, end) }
+        consuming func finish(_ bytes: Span<Byte>, _ end: consuming Below.End) async throws(Below.Failure) { try await below.finish(bytes, end) }
 
         consuming func close() async {
             closes.count.wrappingAdd(1, ordering: .relaxed)

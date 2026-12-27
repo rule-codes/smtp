@@ -1,6 +1,7 @@
 import Clock_Concurrency
 import SMTP
 import SMTP_Test_Support
+import Synchronization
 import Testing
 
 @Suite struct `SMTP.Limits Tests` {
@@ -52,9 +53,49 @@ import Testing
         await replies.close()
     }
 
+    @Test
+    func `a limit of a hundred years sets no alarm, one a second shorter does`() async throws {
+        let century = Duration.seconds(3_153_600_000)
+        let none = Alarm()
+        #expect(try await Self.opened(within: century, clock: none) == nil)
+        #expect(none.set.load(ordering: .relaxed) == 0)
+        let some = Alarm()
+        #expect(try await Self.opened(within: century - .seconds(1), clock: some) == nil)
+        #expect(some.set.load(ordering: .relaxed) > 0)
+    }
+
+    final class Alarm: Clock.`Protocol` {
+        let clock = Clock.Test()
+
+        let set = Atomic(0)
+
+        var now: Clock.Test.Instant { clock.now }
+
+        func sleep(until deadline: Clock.Test.Instant, tolerance: Duration?) async throws {
+            set.wrappingAdd(1, ordering: .relaxed)
+            try await clock.sleep(until: deadline, tolerance: tolerance)
+        }
+    }
+
+    @Test
+    func `the clock must have an instant at the end of the limit`() async throws {
+        let clock = Clock.Test()
+        await clock.advance(by: .seconds(Int64.max - 300))
+        #expect(try await Self.opened(within: .seconds(300), clock: clock) == nil)
+        await #expect(processExitsWith: .failure) {
+            let clock = Clock.Test()
+            await clock.advance(by: .seconds(Int64.max - 300))
+            _ = try await `SMTP.Limits Tests`.opened(within: .seconds(301), clock: clock)
+        }
+    }
+
     static func opened(within limit: Duration) async throws -> SMTP.Error? {
         let clock = Clock.Test()
         await clock.advance(by: .seconds(1))
+        return try await Self.opened(within: limit, clock: clock)
+    }
+
+    static func opened(within limit: Duration, clock: some Clock.`Protocol`<Duration>) async throws -> SMTP.Error? {
         let host = try IETF.RFC.`5321`.Host("home.test")
         let ends = Stream.Memory.pair()
         var end: Stream.Memory.Duplex? = ends.second

@@ -89,11 +89,17 @@
             async let visit = SMTP.Server(faults: [.greeting: .reply("554 not today")]).serve(&end)
             let socket = try await Socket.connect(to: .ipv4(.loopback(port: terminator.port)), io: io)
             let host = try IETF.RFC.`5321`.Host("home.test")
+            let closes = Watched.Closes()
+            let stream = Stream.Duplex(
+                reader: Watched.Reader(below: socket.reader, closes: closes),
+                writer: Watched.Writer(below: socket.writer, closes: closes)
+            )
             var failure: SMTP.Error?
             do throws(SMTP.Error) {
-                _ = try await SMTP.Client.open(over: socket, as: host, security: .immediate(tls, to: reference))
+                _ = try await SMTP.Client.open(over: stream, as: host, security: .immediate(tls, to: reference))
             } catch { failure = error }
             #expect(failure == .refused(.greeting, try Letters.reply(554, "not today")))
+            #expect(closes.total == 2)
             #expect(await visit.commands.isEmpty)
         }
 

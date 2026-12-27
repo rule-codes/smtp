@@ -1,0 +1,65 @@
+[
+  {
+    "place": "Sources/SMTP/SMTP.Limits.swift deadline index",
+    "digest": "3869d2ff24825ba2-24c8d2c274857569",
+    "claim": "precondition",
+    "reason": "InstantProtocol fixes advanced(by:), which can neither throw nor return nothing. The step is at least zero and less than `longest`, a hundred years, by the guard and the max of this function, so it stops only where the caller's clock has no instant within the limit from now. An exit test holds the boundary.",
+    "writer": 9622
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Limits.swift secure call",
+    "digest": "a8ac37b556abd5ae-5cb4b49ee47114d8",
+    "claim": "precondition",
+    "reason": "The clock's own sleep(until:tolerance:), which _Concurrency.Clock fixes, compares the deadline with its now and has no error for one it cannot name. The deadline is made by deadline(_:), whose condition it shares: the clock must have an instant that far from now. An exit test holds the boundary.",
+    "writer": 9622
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Wire.parameters.swift transfer precondition",
+    "digest": "e4f65c830c42bdb6-f3569dad2a47065f",
+    "claim": "safe",
+    "reason": "prefix and dropFirst stop only at a negative count. The count is `static let piece = 16_384` in SMTP.Content.swift, a constant above zero.",
+    "writer": 9622
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Wire.parameters.swift transfer precondition",
+    "digest": "094f9ab68c1d0f94-f3569dad2a47065f",
+    "claim": "safe",
+    "reason": "prefix and dropFirst stop only at a negative count. The count is `static let piece = 16_384` in SMTP.Content.swift, a constant above zero.",
+    "writer": 9622
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Wire.swift transmit call",
+    "digest": "7564121a59f3370b-205e1aa5c6fa5056",
+    "claim": "precondition",
+    "reason": "The clock's own sleep(until:tolerance:), which _Concurrency.Clock fixes, compares the deadline with its now and has no error for one it cannot name. The deadline is made by deadline(_:), whose condition it shares: the clock must have an instant that far from now. An exit test holds the boundary.",
+    "writer": 9622
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Wire.swift reply call",
+    "digest": "fe73c239f06a0c1c-503d19b6b9f4292d",
+    "claim": "precondition",
+    "reason": "The clock's own sleep(until:tolerance:), which _Concurrency.Clock fixes, compares the deadline with its now and has no error for one it cannot name. The deadline is made by deadline(_:), whose condition it shares: the clock must have an instant that far from now. An exit test holds the boundary.",
+    "writer": 9622
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Limits.swift SMTP.Limits.secure unrun",
+    "digest": "065deb69905eae50",
+    "claim": "unreachable",
+    "reason": "`below` is given the stream just before the call and is taken only here, and Clock.within runs its work once, so the optional holds the stream. A closure cannot consume a captured value that may not be copied, so it can only be taken out of an optional.",
+    "writer": 9622
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Wire.parameters.swift SMTP.Wire.parameter unrun",
+    "digest": "dbba2e13acbbd61d",
+    "claim": "unreachable",
+    "reason": "Only parameters(of:offer:) calls this private function, with \"BODY=8BITMIME\" and with \"SIZE=\" before the digits of a UInt: a keyword of letters and a value of visible characters without an equals sign, which IETF.RFC.5321.Parameter takes. Its initializers all throw, so the compiler asks for the catch.",
+    "writer": 9622
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Wire.swift SMTP.Wire.reply unrun",
+    "digest": "9e000de0abf7104a",
+    "claim": "unreachable",
+    "reason": "SMTP.Replies.decode gives input.count as consumed in both of its results, so it never says that it used more than it was given. The compiler asks for every case of Stream.Messages.Failure.",
+    "writer": 9622
+  }
+]
