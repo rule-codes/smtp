@@ -186,7 +186,36 @@ import Testing
         #expect(try result.get() == .busy)
     }
 
-    static func result(of letter: SMTP.Letter, by client: SMTP.Client) async -> Result<SMTP.Receipt, SMTP.Error> {
+    @Test
+    func `the envelope's parameters follow the content's, a keyword the content states only once`() async throws {
+        let stated = try ["BODY=7BIT", "RET=HDRS"].map { try IETF.RFC.`5321`.Parameter(ascii: [Byte](utf8: $0)) }
+        let plain = try Letters.letter()
+        let letter = SMTP.Letter(
+            try IETF.RFC.`5321`.Envelope(from: plain.envelope.reversePath, parameters: stated, to: plain.envelope.recipients),
+            plain.content
+        )
+        let (result, visit) = await SMTP.Server().visited { client throws(SMTP.Error) in try await client.send(letter) }
+        _ = try result.get()
+        #expect(visit.commands[1] == "MAIL FROM:<me@home.test> SIZE=29 BODY=8BITMIME RET=HDRS")
+    }
+
+    @Test
+    func `a connection that ends inside the greeting is closed`() async throws {
+        let ends = Stream.Memory.pair()
+        let greeting = [Byte](utf8: "220-mail.test\r\n")
+        try await ends.second.writer.finish(greeting.span, ())
+        let host: IETF.RFC.`5321`.Host = try .init("home.test")
+        var refusal: SMTP.Error?
+        do throws(SMTP.Error) {
+            _ = try await SMTP.Client.open(over: ends.first, as: host, security: .none)
+        } catch { refusal = error }
+        #expect(refusal == .lost(.closed))
+    }
+
+    static func result(
+        of letter: SMTP.Letter,
+        by client: SMTP.Client
+    ) async -> Result<SMTP.Receipt, SMTP.Error> {
         do throws(SMTP.Error) { return .success(try await client.send(letter)) } catch { return .failure(error) }
     }
 }
