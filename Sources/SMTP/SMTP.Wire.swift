@@ -71,6 +71,7 @@ extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
             case .failed(.below(let failure)): throw .lost(Task.isCancelled ? .cancelled : .broken("\(failure)"))
             case .failed(.message(let failure)): throw .malformed(failure)
             case .failed(.limit): throw .endless
+            case .failed(.overrun): throw .lost(.broken("a reply was read past its end"))
             }
         }
         guard let reply else {
