@@ -61,5 +61,61 @@
     "claim": "unreachable",
     "reason": "SMTP.Replies.decode gives input.count as consumed in both of its results, so it never says that it used more than it was given. The compiler asks for every case of Stream.Messages.Failure.",
     "writer": 9622
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Limits.swift secure call",
+    "digest": "82edd2778ce2bdac-5cb4b49ee47114d8",
+    "claim": "precondition",
+    "writer": 9622,
+    "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Wire.parameters.swift transfer call",
+    "digest": "646f21104003d4ae-f3569dad2a47065f",
+    "claim": "precondition",
+    "writer": 9622,
+    "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Wire.parameters.swift parting call",
+    "digest": "1c838843b84d6969-503d19b6b9f4292d",
+    "claim": "precondition",
+    "writer": 9622,
+    "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Wire.swift transmit call",
+    "digest": "c1460a8570615353-205e1aa5c6fa5056",
+    "claim": "precondition",
+    "writer": 9622,
+    "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Wire.swift reply call",
+    "digest": "7e183949ee03494e-503d19b6b9f4292d",
+    "claim": "precondition",
+    "writer": 9622,
+    "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Wire.swift ask call",
+    "digest": "d444dabb8dd74ff8-dbbf771ee0793ce0",
+    "claim": "precondition",
+    "writer": 9622,
+    "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Wire.swift greet call",
+    "digest": "667b9ccc37b8abf8-25c2440564b33eec",
+    "claim": "precondition",
+    "writer": 9622,
+    "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
+  },
+  {
+    "place": "Sources/SMTP/SMTP.Wire.parameters.swift pass call",
+    "digest": "0d83a1fb776badce-dbbf771ee0793ce0",
+    "claim": "precondition",
+    "writer": 9622,
+    "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
   }
 ]
