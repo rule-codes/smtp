@@ -45,7 +45,7 @@ extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
         within timeout: IETF.RFC.`5321`.Timeout = .command
     ) async throws(SMTP.Error) {
         do throws(Clock.Interruption<Writer.Failure>) {
-            try await limits.clock.within(limits.duration(timeout)) { () async throws(Writer.Failure) in
+            try await limits.clock.within(limits.deadline(timeout)) { () async throws(Writer.Failure) in
                 try await writer.write(bytes.span)
             }
         } catch {
@@ -61,7 +61,7 @@ extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
         typealias Failure = Stream.Messages<Reader, SMTP.Replies>.Failure
         let reply: IETF.RFC.`5321`.Reply?
         do throws(Clock.Interruption<Failure>) {
-            reply = try await limits.clock.within(limits.duration(timeout)) { () async throws(Failure) in
+            reply = try await limits.clock.within(limits.deadline(timeout)) { () async throws(Failure) in
                 try await replies.next()
             }
         } catch {

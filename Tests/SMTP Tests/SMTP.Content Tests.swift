@@ -82,3 +82,37 @@ extension `SMTP.Content Tests` {
         #expect(visit.letters.isEmpty)
     }
 }
+
+extension `SMTP.Content Tests` {
+    @Test
+    func `the size is that of the bytes, or what the caller says of the pieces`() {
+        let next: @Sendable () async throws(SMTP.Content.Unreadable) -> [Byte]? = { () async throws(SMTP.Content.Unreadable) in nil }
+        #expect(SMTP.Content([Byte](utf8: "four")).size == 4)
+        #expect(SMTP.Content(size: 9, pieces: next).size == 9)
+        #expect(SMTP.Content(pieces: next).size == nil)
+    }
+
+    @Test
+    func `a letter that ends inside a line break is not finished`() async throws {
+        let letter = try Letters.letter("word\r")
+        let (result, visit) = await SMTP.Server().visited { client async throws(SMTP.Error) -> [SMTP.Error] in
+            var errors: [SMTP.Error] = []
+            for _ in 0..<2 { do throws(SMTP.Error) { _ = try await client.send(letter) } catch { errors.append(error) } }
+            return errors
+        }
+        #expect(try result.get() == [.content(.loneCarriageReturn), .lost(.closed)])
+        #expect(visit.letters.isEmpty)
+        #expect(!visit.commands.contains("QUIT"))
+    }
+
+    @Test(arguments: [
+        (SMTP.Server.Fault.end, SMTP.Error.lost(.broken("closed"))), (.abort("250 taken"), .lost(.broken("closed"))),
+    ])
+    func `a connection that ends in the middle of a letter is lost`(fault: SMTP.Server.Fault, error: SMTP.Error) async throws {
+        let line = [Byte](utf8: String(repeating: "x", count: 98) + "\r\n")
+        let letter = try Self.letter(SMTP.Content(Array(repeatElement(line, count: 10_000).joined())))
+        let server = SMTP.Server(faults: fault == .end ? [.content: .abort("354 go on")] : [.letter: fault])
+        let (result, _) = await server.visited { client throws(SMTP.Error) in try await client.send(letter) }
+        #expect(result.error == error)
+    }
+}

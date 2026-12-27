@@ -13,6 +13,14 @@ extension SMTP {
 }
 
 extension SMTP.Limits {
+    private static var longest: Duration { .seconds(3_153_600_000) }
+
+    func deadline(_ timeout: IETF.RFC.`5321`.Timeout) -> Clock.Deadline<Time.Instant> {
+        let limit = duration(timeout)
+        guard limit < Self.longest else { return .never }
+        return .at(clock.now.advanced(by: max(limit, .zero)))
+    }
+
     func secure<Reader: Stream.Reader & Sendable & ~Copyable, Writer: Stream.Writer & Sendable & ~Copyable>(
         _ stream: consuming Stream.Duplex<Reader, Writer>,
         by client: TLS.Client,
@@ -23,7 +31,7 @@ extension SMTP.Limits {
         client.protocols = []
         var below: Stream.Duplex<Reader, Writer>? = consume stream
         do throws(Clock.Interruption<TLS.Failure<Reader.Failure>>) {
-            let connection = try await clock.within(duration(.command)) { () async throws(TLS.Failure<Reader.Failure>) in
+            let connection = try await clock.within(deadline(.command)) { () async throws(TLS.Failure<Reader.Failure>) in
                 guard let below = below.take() else { throw .right(.cut) }
                 return try await client.connect(below, to: reference)
             }

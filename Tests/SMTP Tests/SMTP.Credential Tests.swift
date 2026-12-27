@@ -104,3 +104,132 @@ import Testing
         #expect(throws: SMTP.Error.credential) { try SMTP.Token(token) }
     }
 }
+
+extension `SMTP.Credential Tests` {
+    static func opening(_ mechanism: SMTP.Mechanism) -> [String] {
+        ["220 mail.test ready", "250-mail.test", "250 AUTH \(mechanism.name)"]
+    }
+
+    static func signedIn(
+        _ credential: SMTP.Credential,
+        by mechanism: SMTP.Mechanism,
+        _ replies: [String]
+    ) async throws -> (errors: [SMTP.Error?], heard: [String]) {
+        let (result, heard) = try await Script.played(
+            Self.opening(mechanism) + replies,
+            by: [mechanism],
+            random: Repeated(byte: 0)
+        ) { client async throws(SMTP.Error) -> [SMTP.Error?] in
+            var errors: [SMTP.Error?] = []
+            for _ in 0..<2 {
+                do throws(SMTP.Error) {
+                    try await client.authenticate(credential)
+                    errors.append(nil)
+                } catch { errors.append(error) }
+            }
+            return errors
+        }
+        return (try result.get(), heard)
+    }
+
+    static let nonce = String(repeating: "A", count: 24)
+
+    @Test(arguments: [SMTP.Mechanism.login, .scramSHA256])
+    func `an answer in place of a challenge ends the sign-in`(mechanism: SMTP.Mechanism) async throws {
+        let (errors, _) = try await Self.signedIn(try Letters.password(), by: mechanism, ["250 ok"])
+        #expect(errors == [.unexpected(try Letters.reply(250, "ok")), .lost(.closed)])
+    }
+
+    @Test
+    func `a challenge in place of an answer ends the sign-in`() async throws {
+        let (errors, _) = try await Self.signedIn(try Letters.password(), by: .plain, ["334 "])
+        #expect(errors == [.unexpected(try Letters.reply(334, "")), .lost(.closed)])
+    }
+
+    @Test
+    func `the opening of SCRAM holds the user and a nonce of 18 bytes`() async throws {
+        let (_, heard) = try await Self.signedIn(try Letters.password(), by: .scramSHA256, ["535 no", "535 no"])
+        #expect(heard[1] == "AUTH SCRAM-SHA-256 \(try Script.response("n,,n=me,r=\(Self.nonce)"))")
+    }
+
+    @Test(arguments: ["v=AAAA", "e=other-error", "nonsense"])
+    func `a server that signs wrongly is an impostor`(final: String) async throws {
+        let first = try Script.challenge("r=\(Self.nonce)server,s=c2FsdA==,i=1")
+        let (errors, heard) = try await Self.signedIn(try Letters.password(), by: .scramSHA256, [first, try Script.challenge(final), "235 in"])
+        #expect(errors == [.impostor, .lost(.closed)])
+        #expect(heard.count == 3)
+    }
+
+    @Test
+    func `a server that asks for more than a million rounds is an impostor`() async throws {
+        let first = try Script.challenge("r=\(Self.nonce)server,s=c2FsdA==,i=1000001")
+        let (errors, heard) = try await Self.signedIn(try Letters.password(), by: .scramSHA256, [first])
+        #expect(errors == [.impostor, .lost(.closed)])
+        #expect(heard.count == 2)
+    }
+
+    @Test
+    func `a million rounds of SCRAM are the most a client does`() {
+        #expect(SMTP.Mechanism.bears(iterations: 1_000_000))
+        #expect(!SMTP.Mechanism.bears(iterations: 1_000_001))
+    }
+
+    @Test
+    func `without random bytes no sign-in by SCRAM begins`() async throws {
+        let credential = try Letters.password()
+        let (result, heard) = try await Script.played(Self.opening(.scramSHA256) + ["221 bye"], random: Repeated(byte: nil)) { client throws(SMTP.Error) in
+            try await client.authenticate(credential)
+        }
+        #expect(result.error == .random)
+        #expect(heard == ["EHLO home.test", "QUIT"])
+    }
+
+    @Test
+    func `a name or a password that SCRAM cannot prepare is no credential`() async throws {
+        for credential in [
+            SMTP.Credential.password(user: try .init("a\u{7}b"), try .init("word")), .password(user: try .init("me"), try .init("a\u{7}b")),
+        ] {
+            let (errors, heard) = try await Self.signedIn(credential, by: .scramSHA1, ["221 bye"])
+            #expect(errors == [.credential, .credential])
+            #expect(heard == ["EHLO home.test", "QUIT"])
+        }
+    }
+
+    @Test
+    func `a user that would forge a field of XOAUTH2 is no credential`() async throws {
+        let credential = SMTP.Credential.token(user: try .init("me\u{1}auth=Bearer x"), try SMTP.Token("t0ken"))
+        let (errors, heard) = try await Self.signedIn(credential, by: .xoauth2, ["221 bye"])
+        #expect(errors == [.credential, .credential])
+        #expect(heard == ["EHLO home.test", "QUIT"])
+    }
+
+    @Test
+    func `an answer longer than a line can hold ends the sign-in`() async throws {
+        let credential = try Letters.password(String(repeating: "x", count: 10_000))
+        let (errors, heard) = try await Self.signedIn(credential, by: .login, [try Script.challenge("Username:"), try Script.challenge("Password:")])
+        #expect(errors == [.credential, .lost(.closed)])
+        #expect(heard.last == (try Script.response("me")))
+    }
+
+    @Test
+    func `a mechanism is chosen in the caller's order, and only one that fits the credential`() async throws {
+        let password = try Letters.password()
+        let token = SMTP.Credential.token(user: try .init("me"), try SMTP.Token("t0ken"))
+        let (_, first) = await Self.server.visited(exposure: .anywhere, by: [.xoauth2, .login, .plain]) { client throws(SMTP.Error) in
+            try await client.authenticate(password)
+        }
+        #expect(first.commands.contains("AUTH LOGIN"))
+        let (result, second) = await Self.server.visited(exposure: .anywhere, by: [.plain, .login]) { client throws(SMTP.Error) in
+            try await client.authenticate(token)
+        }
+        #expect(result.error == .mechanism(try ["LOGIN", "PLAIN", "XOAUTH2", "SCRAM-SHA-1", "SCRAM-SHA-256"].map { try .init($0) }))
+        #expect(second.users.isEmpty)
+    }
+
+    @Test
+    func `a server that offers no mechanism is named with none`() async throws {
+        let credential = try Letters.password()
+        let (result, _) = await SMTP.Server().visited(exposure: .anywhere) { client throws(SMTP.Error) in try await client.authenticate(credential) }
+        #expect(result.error == .mechanism([]))
+    }
+}

@@ -86,8 +86,10 @@ extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
         var text = IETF.RFC.`5321`.Content.Writer(allowsEightBit: allowsEightBit)
         switch content.source {
         case .whole(let bytes):
-            for start in stride(from: 0, to: bytes.count, by: SMTP.Content.piece) {
-                try await pass(bytes[start..<min(start + SMTP.Content.piece, bytes.count)], through: &text)
+            var rest = bytes[...]
+            while !rest.isEmpty {
+                try await pass(rest.prefix(SMTP.Content.piece), through: &text)
+                rest = rest.dropFirst(SMTP.Content.piece)
             }
 
         case .pieces(_, let next):

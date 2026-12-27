@@ -17,6 +17,57 @@ import Testing
         #expect(try await Self.error(.letter, after: .dataTermination) == .unconfirmed(.expired(.dataTermination)))
     }
 
+    @Test(arguments: [Duration(attoseconds: .max), .seconds(Int64.max), .seconds(3_153_600_000)])
+    func `a limit no clock can reach is no limit`(limit: Duration) async throws {
+        #expect(try await Self.opened(within: limit) == nil)
+    }
+
+    @Test(arguments: [Duration(attoseconds: .min), .seconds(-1), .zero])
+    func `a limit that is over before it starts expires at once`(limit: Duration) async throws {
+        #expect(try await Self.opened(within: limit) == .lost(.expired(.greeting)))
+    }
+
+    @Test
+    func `a server that takes no more of a letter is left when the time of a piece is over`() async throws {
+        let clock = Clock.Test()
+        let ends = Stream.Memory.pair(capacity: 200)
+        var replies = ends.second.writer
+        try await replies.write([Byte](utf8: "220 ready\r\n250 mail.test\r\n250 ok\r\n250 ok\r\n354 go on\r\n").span)
+        let unread = ends.second.reader
+        let begun = AsyncStream<Void>.makeStream()
+        let piece = [Byte](utf8: String(repeating: "x", count: 500))
+        let content = SMTP.Content { () async throws(SMTP.Content.Unreadable) -> [Byte]? in
+            begun.continuation.finish()
+            return piece
+        }
+        let letter = SMTP.Letter(try Letters.envelope(), content)
+        let client = try await SMTP.Client.open(over: ends.first, as: .init("home.test"), security: .none, clock: clock)
+        async let sent = `SMTP.Client Tests`.result(of: letter, by: client)
+        for await _ in begun.stream {}
+        let passing = Task { while !Task.isCancelled { await clock.advance(by: .seconds(180)) } }
+        #expect(await sent.error == .lost(.expired(.dataBlock)))
+        passing.cancel()
+        await passing.value
+        await unread.close()
+        await replies.close()
+    }
+
+    static func opened(within limit: Duration) async throws -> SMTP.Error? {
+        let clock = Clock.Test()
+        await clock.advance(by: .seconds(1))
+        let host = try IETF.RFC.`5321`.Host("home.test")
+        let ends = Stream.Memory.pair()
+        var end: Stream.Memory.Duplex? = ends.second
+        async let visit = SMTP.Server().serve(&end)
+        var failure: SMTP.Error?
+        do throws(SMTP.Error) {
+            let client = try await SMTP.Client.open(over: ends.first, as: host, security: .none, clock: clock) { _ in limit }
+            await client.quit()
+        } catch { failure = error }
+        _ = await visit
+        return failure
+    }
+
     static func error(_ step: SMTP.Step, after timeout: IETF.RFC.`5321`.Timeout) async throws -> SMTP.Error? {
         let clock = Clock.Test()
         let start = clock.now

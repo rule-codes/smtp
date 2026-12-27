@@ -54,3 +54,105 @@ import Testing
         #expect(visit.commands == ["EHLO [127.0.0.1]", "STARTTLS"])
     }
 }
+
+extension `SMTP.Security Tests` {
+    static func opened(_ replies: [String], isDemanded: Bool) async throws -> (error: SMTP.Error?, heard: [String]) {
+        let reference = try Self.reference()
+        let (result, heard) = try await Script.played(
+            ["220 mail.test ready", "250-mail.test", "250 STARTTLS"] + replies,
+            security: isDemanded ? .demanded(Self.client, to: reference) : .offered(Self.client, to: reference)
+        ) { _ throws(SMTP.Error) in }
+        return (result.error, heard)
+    }
+
+    @Test
+    func `STARTTLS refused where it is only offered goes on without TLS`() async throws {
+        let (error, heard) = try await Self.opened(["454 later", "221 bye"], isDemanded: false)
+        #expect(error == nil)
+        #expect(heard == ["EHLO home.test", "STARTTLS", "QUIT"])
+    }
+
+    @Test(arguments: [true, false])
+    func `a server that closes at STARTTLS ends the opening`(isDemanded: Bool) async throws {
+        let (error, heard) = try await Self.opened(["421 closing", "221 bye"], isDemanded: isDemanded)
+        #expect(error == .refused(.upgrade, try Letters.reply(421, "closing")))
+        #expect(heard == ["EHLO home.test", "STARTTLS"])
+    }
+
+    @Test(arguments: [true, false])
+    func `another reply to STARTTLS than 220 ends the opening`(isDemanded: Bool) async throws {
+        let (error, _) = try await Self.opened(["250 ok", "221 bye"], isDemanded: isDemanded)
+        #expect(error == .unexpected(try Letters.reply(250, "ok")))
+    }
+
+    @Test
+    func `a reply begun before TLS is refused`() async throws {
+        let ends = Stream.Memory.pair()
+        let text = "220 ready\r\n250-mail.test\r\n250 STARTTLS\r\n220 go ahead\r\n250 inj"
+        try await ends.second.writer.finish([Byte](utf8: text).span, ())
+        let host = try IETF.RFC.`5321`.Host("home.test")
+        let reference = try Self.reference()
+        var error: SMTP.Error?
+        do throws(SMTP.Error) {
+            _ = try await SMTP.Client.open(over: ends.first, as: host, security: .demanded(Self.client, to: reference))
+        } catch let failure { error = failure }
+        #expect(error == .injected)
+    }
+
+    @Test
+    func `a connection that breaks in the handshake is lost`() async throws {
+        let reference = try Self.reference()
+        let (cut, _) = try await Script.played([], isCut: true, security: .immediate(Self.client, to: reference)) { _ throws(SMTP.Error) in }
+        #expect(cut.error == .lost(.broken("cut")))
+        let (ended, _) = try await Script.played([], security: .immediate(Self.client, to: reference)) { _ throws(SMTP.Error) in }
+        #expect(ended.error == .tls(.cut))
+    }
+
+    static func hear(_ stream: inout Stream.Memory.Duplex?, whenBegun begun: @Sendable () -> Void) async throws {
+        guard let stream = stream.take() else { return }
+        var reader = stream.reader
+        let writer = stream.writer
+        _ = try await Stream.Laws.read(once: &reader, maximum: 1)
+        begun()
+        _ = await Stream.Laws.collect(&reader)
+        await writer.close()
+    }
+
+    static func handshake(
+        clock: some Clock.`Protocol`<Duration>,
+        whenBegun begun: @escaping @Sendable () -> Void
+    ) async throws -> SMTP.Error? {
+        let ends = Stream.Memory.pair()
+        let host = try IETF.RFC.`5321`.Host("home.test")
+        let reference = try Self.reference()
+        var end: Stream.Memory.Duplex? = ends.second
+        async let heard: Void = Self.hear(&end, whenBegun: begun)
+        var failure: SMTP.Error?
+        do throws(SMTP.Error) {
+            _ = try await SMTP.Client.open(over: ends.first, as: host, security: .immediate(Self.client, to: reference), clock: clock)
+        } catch { failure = error }
+        try await heard
+        return failure
+    }
+
+    @Test
+    func `a server that is silent in the handshake is left when the time is over`() async throws {
+        let clock = Clock.Test()
+        let begun = AsyncStream<Void>.makeStream()
+        async let error = Self.handshake(clock: clock) { begun.continuation.finish() }
+        for await _ in begun.stream {}
+        let passing = Task { while !Task.isCancelled { await clock.advance(by: .seconds(300)) } }
+        #expect(try await error == .lost(.expired(.command)))
+        passing.cancel()
+        await passing.value
+    }
+
+    @Test
+    func `a task that is cancelled in the handshake says so`() async throws {
+        let begun = AsyncStream<Void>.makeStream()
+        let opened = Task { try await Self.handshake(clock: Clock.Test()) { begun.continuation.finish() } }
+        for await _ in begun.stream {}
+        opened.cancel()
+        #expect(try await opened.value == .lost(.cancelled))
+    }
+}

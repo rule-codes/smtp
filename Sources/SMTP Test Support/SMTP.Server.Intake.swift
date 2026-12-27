@@ -12,7 +12,9 @@ extension SMTP.Server {
 
 extension SMTP.Server.Intake: Stream.Decoder {
     mutating func decode(_ input: Span<Byte>) throws(Failure) -> sending Stream.Decoded<[Byte]> {
-        let bytes = input.indices.map { input[$0] }
+        var bytes: [Byte] = []
+        bytes.reserveCapacity(input.count)
+        for index in input.indices { bytes.append(input[index]) }
         guard isContent else {
             var lines = IETF.RFC.`5321`.Command.Stream(limit: .content)
             lines.append(bytes)

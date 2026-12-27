@@ -81,6 +81,23 @@
         }
 
         @Test
+        func `a server that refuses inside TLS ends the opening`() async throws {
+            let io = try IO.platform()
+            var terminator = try await Terminator(io: io)
+            let (tls, reference) = try Self.security(terminator)
+            var end = terminator.end.take()
+            async let visit = SMTP.Server(faults: [.greeting: .reply("554 not today")]).serve(&end)
+            let socket = try await Socket.connect(to: .ipv4(.loopback(port: terminator.port)), io: io)
+            let host = try IETF.RFC.`5321`.Host("home.test")
+            var failure: SMTP.Error?
+            do throws(SMTP.Error) {
+                _ = try await SMTP.Client.open(over: socket, as: host, security: .immediate(tls, to: reference))
+            } catch { failure = error }
+            #expect(failure == .refused(.greeting, try Letters.reply(554, "not today")))
+            #expect(await visit.commands.isEmpty)
+        }
+
+        @Test
         func `a certificate for another name ends the opening`() async throws {
             let io = try IO.platform()
             var terminator = try await Terminator(io: io)

@@ -16,7 +16,10 @@ extension SMTP.Replies: Stream.Decoder {
     mutating func decode(
         _ input: Span<Byte>
     ) throws(IETF.RFC.`5321`.Reply.Error) -> sending Stream.Decoded<IETF.RFC.`5321`.Reply> {
-        replies.append(input.indices.map { input[$0] })
+        var bytes: [Byte] = []
+        bytes.reserveCapacity(input.count)
+        for index in input.indices { bytes.append(input[index]) }
+        replies.append(bytes)
         guard let reply = try replies.next() else { return .more(consumed: input.count) }
         return .message(reply, consumed: input.count)
     }

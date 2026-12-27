@@ -40,11 +40,11 @@ extension SMTP.Session where Reader: ~Copyable, Writer: ~Copyable {
         guard isEncrypted || policy.exposure == .anywhere else { throw .unencrypted }
         let offered = offer.flatMap(IETF.RFC.`4954`.Mechanism.offered(by:)) ?? []
         let names = offered.reduce(into: [:]) { $0[$1.name] = $1 }
-        for mechanism in policy.mechanisms where credential.fits(mechanism) {
-            guard let name = names[mechanism.name] else { continue }
+        for mechanism in policy.mechanisms {
+            guard let method = credential.method(by: mechanism), let name = names[mechanism.name] else { continue }
             let random = policy.random
             return try await withWire { wire throws(SMTP.Error) in
-                try await wire.authenticate(credential, by: mechanism, named: name, random: random)
+                try await wire.authenticate(by: method, named: name, random: random)
             }
         }
         throw .mechanism(offered)
@@ -77,6 +77,9 @@ extension SMTP.Session where Reader: ~Copyable, Writer: ~Copyable {
             isOver = true
             await wire.close()
         }
-        return try result.get()
+        switch result {
+        case .success(let value): return value
+        case .failure(let error): throw error
+        }
     }
 }

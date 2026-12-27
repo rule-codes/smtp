@@ -219,3 +219,149 @@ import Testing
         do throws(SMTP.Error) { return .success(try await client.send(letter)) } catch { return .failure(error) }
     }
 }
+
+extension `SMTP.Client Tests` {
+    static func opened(_ replies: [String], isCut: Bool = false) async throws -> (error: SMTP.Error?, heard: [String]) {
+        let (result, heard) = try await Script.played(replies, isCut: isCut) { _ throws(SMTP.Error) in }
+        return (result.error, heard)
+    }
+
+    @Test
+    func `a greeting that is no greeting ends the opening`() async throws {
+        #expect(try await Self.opened(["354 go on"]) == (.unexpected(try Letters.reply(354, "go on")), []))
+        #expect(try await Self.opened(["what"]) == (.malformed(.invalidCode), []))
+        #expect(try await Self.opened([]) == (.lost(.closed), []))
+        #expect(try await Self.opened([], isCut: true) == (.lost(.broken("cut")), []))
+    }
+
+    @Test
+    func `a reply without an end is not read for ever`() async throws {
+        let (error, _) = try await Self.opened(Array(repeating: "220-" + String(repeating: "x", count: 400), count: 200))
+        #expect(error == .endless)
+    }
+
+    @Test
+    func `only a server that knows no EHLO is greeted with HELO`() async throws {
+        let (later, heard) = try await Self.opened(["220 ready", "450 later", "250 ok"])
+        #expect(later == .refused(.hello, try Letters.reply(450, "later")))
+        #expect(heard == ["EHLO home.test"])
+        let (never, both) = try await Self.opened(["220 ready", "502 what", "550 no"])
+        #expect(never == .refused(.hello, try Letters.reply(550, "no")))
+        #expect(both == ["EHLO home.test", "HELO home.test"])
+    }
+
+    @Test
+    func `a client named by its address has no HELO to fall back on`() async throws {
+        let server = SMTP.Server(faults: [.hello: .reply("502 what")])
+        let (result, visit) = await server.visited { _ throws(SMTP.Error) in }
+        #expect(result.error == .refused(.hello, try Letters.reply(502, "what")))
+        #expect(visit.commands == ["EHLO [127.0.0.1]"])
+    }
+
+    @Test
+    func `a client that has quit sends nothing more`() async throws {
+        let letter = try Letters.letter()
+        let (result, visit) = await SMTP.Server().visited { client async throws(SMTP.Error) -> SMTP.Receipt in
+            await client.quit()
+            return try await client.send(letter)
+        }
+        #expect(result.error == .lost(.closed))
+        #expect(visit.commands == ["EHLO [127.0.0.1]", "QUIT"])
+    }
+
+    @Test
+    func `a client that quits while a letter is under way ends the connection after it`() async throws {
+        let gate = AsyncStream<Void>.makeStream()
+        let begun = AsyncStream<Void>.makeStream()
+        let slow = SMTP.Content { () async throws(SMTP.Content.Unreadable) -> [Byte]? in
+            begun.continuation.finish()
+            for await _ in gate.stream {}
+            return nil
+        }
+        let letter = SMTP.Letter(try Letters.envelope(), slow)
+        let (result, visit) = await SMTP.Server().visited { client async throws(SMTP.Error) -> (SMTP.Receipt, SMTP.Error?) in
+            async let sent = Self.result(of: letter, by: client)
+            for await _ in begun.stream {}
+            await client.quit()
+            gate.continuation.finish()
+            let receipt = try await sent.get()
+            return (receipt, await Self.result(of: letter, by: client).error)
+        }
+        let (receipt, second) = try result.get()
+        #expect(receipt.recipients.map(\.isAccepted) == [true])
+        #expect(second == .lost(.closed))
+        #expect(visit.letters.count == 1)
+        #expect(visit.commands.last == "DATA")
+    }
+
+    @Test
+    func `a task that is cancelled while it waits for a reply says so`() async throws {
+        let silence = AsyncStream<Void>.makeStream()
+        var server = SMTP.Server(faults: [.sender: .silence])
+        server.onSilence = { silence.continuation.finish() }
+        let letter = try Letters.letter()
+        let visited = Task { [server] in
+            await server.visited { client throws(SMTP.Error) in try await client.send(letter) }.result.error
+        }
+        for await _ in silence.stream {}
+        visited.cancel()
+        #expect(await visited.value == .lost(.cancelled))
+    }
+
+    @Test
+    func `a task that is cancelled while it writes says so`() async throws {
+        let line = [Byte](utf8: String(repeating: "x", count: 98) + "\r\n")
+        let content = SMTP.Content { () async throws(SMTP.Content.Unreadable) -> [Byte]? in
+            unsafe withUnsafeCurrentTask { unsafe $0?.cancel() }
+            return line
+        }
+        let letter = SMTP.Letter(try Letters.envelope(), content)
+        let sent = Task {
+            let ends = Stream.Memory.pair()
+            var end: Stream.Memory.Duplex? = ends.second
+            async let visit = SMTP.Server().serve(&end)
+            let client = try await SMTP.Client.open(over: ends.first, as: .init("home.test"), security: .none)
+            let error = await Self.result(of: letter, by: client).error
+            await client.quit()
+            _ = await visit
+            return error
+        }
+        #expect(try await sent.value == .lost(.cancelled))
+    }
+}
+
+extension `SMTP.Client Tests` {
+    @Test
+    func `both halves of the connection are closed when the opening fails`() async throws {
+        let plain = Watched.Closes()
+        await #expect(throws: SMTP.Error.self) { try await Watched.opened(["554 not today"], plain) }
+        #expect(plain.total == 2)
+        let secured = Watched.Closes()
+        let security = SMTP.Security.demanded(`SMTP.Security Tests`.client, to: try `SMTP.Security Tests`.reference())
+        await #expect(throws: SMTP.Error.self) { try await Watched.opened(["554 not today"], security: security, secured) }
+        #expect(secured.total == 2)
+    }
+
+    @Test
+    func `both halves of the connection are closed when the client quits`() async throws {
+        let closes = Watched.Closes()
+        try await Watched.opened(["220 ready", "250 mail.test", "221 bye"], closes) { client in
+            #expect(closes.total == 0)
+            await client.quit()
+            #expect(closes.total == 2)
+            await client.quit()
+            #expect(closes.total == 2)
+        }
+    }
+
+    @Test
+    func `both halves of the connection are closed as soon as it fails`() async throws {
+        let closes = Watched.Closes()
+        let letter = try Letters.letter()
+        let refusal = SMTP.Error.refused(.sender, try Letters.reply(421, "closing"))
+        try await Watched.opened(["220 ready", "250 mail.test", "421 closing"], closes) { client in
+            #expect(await Self.result(of: letter, by: client).error == refusal)
+            #expect(closes.total == 2)
+        }
+    }
+}
