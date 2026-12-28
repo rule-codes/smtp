@@ -188,7 +188,7 @@ extension SMTP.Server {
         do {
             let first = try IETF.RFC.`5802`.Message.Client.First(String(decoding: opening, as: UTF8.self))
             guard let password = passwords[first.user.value] else { return nil }
-            let salt = Array("salt of the server".utf8)
+            let salt = [Byte](utf8: "salt of the server")
             let server = try IETF.RFC.`5802`.Message.Server.First(
                 nonce: IETF.RFC.`5802`.Nonce("\(first.nonce.text)server"),
                 salt: salt,
