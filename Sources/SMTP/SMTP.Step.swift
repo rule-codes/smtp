@@ -1,5 +1,5 @@
 extension SMTP {
-    @frozen public enum Step: Hashable, Sendable {
+    @frozen public enum Step: Hashable {
         case greeting
         case hello
         case upgrade

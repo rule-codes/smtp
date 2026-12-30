@@ -1,5 +1,5 @@
 extension SMTP {
-    @frozen public enum Exposure: Hashable, Sendable {
+    @frozen public enum Exposure: Hashable {
         case encrypted
         case anywhere
     }

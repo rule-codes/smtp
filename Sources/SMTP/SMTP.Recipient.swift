@@ -1,7 +1,7 @@
 public import IETF_RFC_5321
 
 extension SMTP {
-    @frozen public struct Recipient: Hashable, Sendable {
+    @frozen public struct Recipient: Hashable {
         public let path: IETF.RFC.`5321`.Path.Forward
 
         public let reply: IETF.RFC.`5321`.Reply

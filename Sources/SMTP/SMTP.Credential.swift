@@ -3,7 +3,7 @@ import IETF_RFC_5802
 import IETF_RFC_7677
 
 extension SMTP {
-    @frozen public enum Credential: Hashable, Sendable {
+    @frozen public enum Credential: Hashable {
         case password(user: IETF.RFC.`4616`.Part, IETF.RFC.`4616`.Password)
         case token(user: IETF.RFC.`4616`.Part, SMTP.Token)
     }

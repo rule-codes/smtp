@@ -1,7 +1,7 @@
 public import IETF_RFC_5321
 
 extension SMTP {
-    @frozen public enum Loss: Hashable, Sendable {
+    @frozen public enum Loss: Hashable {
         case closed
         case cancelled
         case expired(IETF.RFC.`5321`.Timeout)

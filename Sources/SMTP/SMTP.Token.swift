@@ -1,7 +1,7 @@
 import ASCII
 
 extension SMTP {
-    @frozen public struct Token: Hashable, Sendable {
+    @frozen public struct Token: Hashable {
         public let value: String
 
         public init(_ value: String) throws(SMTP.Error) {

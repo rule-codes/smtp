@@ -1,7 +1,7 @@
 package import Cardinal
 
 extension SMTP {
-    @frozen public enum Mechanism: Hashable, Sendable, CaseIterable {
+    @frozen public enum Mechanism: Hashable, CaseIterable {
         case scramSHA256
         case scramSHA1
         case plain
