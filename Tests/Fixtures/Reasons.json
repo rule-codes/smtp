@@ -1,45 +1,31 @@
 [
   {
     "place": "Sources/SMTP/SMTP.Limits.swift deadline index",
-    "digest": "3869d2ff24825ba2-24c8d2c274857569",
+    "digest": "3869d2ff24825ba2-2cc2f6eb29b0d3e2",
     "claim": "precondition",
     "reason": "InstantProtocol fixes advanced(by:), which can neither throw nor return nothing. The step is at least zero and less than `longest`, a hundred years, by the guard and the max of this function, so it stops only where the caller's clock has no instant within the limit from now. An exit test holds the boundary.",
-    "writer": 9622
+    "writer": 11724
   },
   {
     "place": "Sources/SMTP/SMTP.Limits.swift secure call",
-    "digest": "a8ac37b556abd5ae-5cb4b49ee47114d8",
+    "digest": "df40d7b0f30c04bf-5cb4a550fe58d283",
     "claim": "precondition",
     "reason": "The clock's own sleep(until:tolerance:), which _Concurrency.Clock fixes, compares the deadline with its now and has no error for one it cannot name. The deadline is made by deadline(_:), whose condition it shares: the clock must have an instant that far from now. An exit test holds the boundary.",
-    "writer": 9622
-  },
-  {
-    "place": "Sources/SMTP/SMTP.Wire.parameters.swift transfer precondition",
-    "digest": "e4f65c830c42bdb6-f3569dad2a47065f",
-    "claim": "safe",
-    "reason": "prefix and dropFirst stop only at a negative count. The count is `static let piece = 16_384` in SMTP.Content.swift, a constant above zero.",
-    "writer": 9622
-  },
-  {
-    "place": "Sources/SMTP/SMTP.Wire.parameters.swift transfer precondition",
-    "digest": "094f9ab68c1d0f94-f3569dad2a47065f",
-    "claim": "safe",
-    "reason": "prefix and dropFirst stop only at a negative count. The count is `static let piece = 16_384` in SMTP.Content.swift, a constant above zero.",
-    "writer": 9622
+    "writer": 11724
   },
   {
     "place": "Sources/SMTP/SMTP.Wire.swift transmit call",
-    "digest": "7564121a59f3370b-205e1aa5c6fa5056",
+    "digest": "ce313c61c5a82839-2d3723827a3ef4e8",
     "claim": "precondition",
     "reason": "The clock's own sleep(until:tolerance:), which _Concurrency.Clock fixes, compares the deadline with its now and has no error for one it cannot name. The deadline is made by deadline(_:), whose condition it shares: the clock must have an instant that far from now. An exit test holds the boundary.",
-    "writer": 9622
+    "writer": 11724
   },
   {
     "place": "Sources/SMTP/SMTP.Wire.swift reply call",
-    "digest": "fe73c239f06a0c1c-503d19b6b9f4292d",
+    "digest": "55e8f5ac244cab8c-7a05b7b0358aedbc",
     "claim": "precondition",
     "reason": "The clock's own sleep(until:tolerance:), which _Concurrency.Clock fixes, compares the deadline with its now and has no error for one it cannot name. The deadline is made by deadline(_:), whose condition it shares: the clock must have an instant that far from now. An exit test holds the boundary.",
-    "writer": 9622
+    "writer": 11724
   },
   {
     "place": "Sources/SMTP/SMTP.Limits.swift SMTP.Limits.secure unrun",
@@ -64,58 +50,58 @@
   },
   {
     "place": "Sources/SMTP/SMTP.Limits.swift secure call",
-    "digest": "82edd2778ce2bdac-5cb4b49ee47114d8",
+    "digest": "0a73db9fcf917a56-d537a1141007dbf4",
     "claim": "precondition",
-    "writer": 9622,
+    "writer": 11724,
     "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
   },
   {
     "place": "Sources/SMTP/SMTP.Wire.parameters.swift transfer call",
-    "digest": "646f21104003d4ae-f3569dad2a47065f",
+    "digest": "bf35b93db28fd169-82c912e336c81eff",
     "claim": "precondition",
-    "writer": 9622,
+    "writer": 11724,
     "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
   },
   {
     "place": "Sources/SMTP/SMTP.Wire.parameters.swift parting call",
-    "digest": "1c838843b84d6969-503d19b6b9f4292d",
+    "digest": "7f9b433004e89568-7a05b7b0358aedbc",
     "claim": "precondition",
-    "writer": 9622,
+    "writer": 11724,
     "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
   },
   {
     "place": "Sources/SMTP/SMTP.Wire.swift transmit call",
-    "digest": "c1460a8570615353-205e1aa5c6fa5056",
+    "digest": "120c928a7ff7adea-937e63f1103837aa",
     "claim": "precondition",
-    "writer": 9622,
+    "writer": 11724,
     "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
   },
   {
     "place": "Sources/SMTP/SMTP.Wire.swift reply call",
-    "digest": "7e183949ee03494e-503d19b6b9f4292d",
+    "digest": "a303ad1d238c52f4-3625dcd4afaa942d",
     "claim": "precondition",
-    "writer": 9622,
+    "writer": 11724,
     "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
   },
   {
     "place": "Sources/SMTP/SMTP.Wire.swift ask call",
-    "digest": "d444dabb8dd74ff8-dbbf771ee0793ce0",
+    "digest": "3f4bd54332e795ac-d4a15e80fb75ccc1",
     "claim": "precondition",
-    "writer": 9622,
+    "writer": 11724,
     "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
   },
   {
     "place": "Sources/SMTP/SMTP.Wire.swift greet call",
-    "digest": "667b9ccc37b8abf8-25c2440564b33eec",
+    "digest": "1df30b2a93563571-4d962c7c1fa61263",
     "claim": "precondition",
-    "writer": 9622,
+    "writer": 11724,
     "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
   },
   {
     "place": "Sources/SMTP/SMTP.Wire.parameters.swift pass call",
-    "digest": "0d83a1fb776badce-dbbf771ee0793ce0",
+    "digest": "37e92cc406741b39-d4a15e80fb75ccc1",
     "claim": "precondition",
-    "writer": 9622,
+    "writer": 11724,
     "reason": "This call reaches deadline(_:) in SMTP.Limits.swift, whose advanced(by:) InstantProtocol fixes, so it can neither throw nor return nothing: the caller's clock must have an instant within the limit from now, which is under a hundred years. No code here can ask a clock whether it has. An exit test holds the boundary."
   }
 ]
