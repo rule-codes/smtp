@@ -66,6 +66,7 @@ let package = Package(
             name: "SMTP Test Support",
             dependencies: [
                 .target(name: "SMTP"),
+                .product(name: "IETF RFC 5321", package: "ietf-rfc-5321"),
                 .product(name: "Stream Test Support", package: "stream"),
             ]
         ),
