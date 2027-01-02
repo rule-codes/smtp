@@ -101,7 +101,7 @@ extension SMTP.Wire where Reader: ~Copyable, Writer: ~Copyable {
         } catch {
             throw .random
         }
-        return bytes.map(Byte.init(bitPattern:)).base64.encoded()
+        return [Byte](bitPatterns: bytes).base64.encoded()
     }
 }
 
